@@ -75,14 +75,14 @@ Topologies can be triggered in two ways: **cron** (scheduled polling) or **webho
 
 | Aspect | Cron topology | Webhook topology |
 |--------|--------------|-----------------|
-| Trigger | Platform scheduler | External service POSTs to a callback URL |
-| First node | Batch that lists/fetches data | Connector/CustomNode that receives the webhook payload |
+| Trigger node | Cron trigger (`"circle"`, `label: "Cron"`, `name: "cron"`) | Webhook trigger (`"circle"`, `label: "Webhook"`) |
+| First node after trigger | Batch that lists/fetches data | Connector/CustomNode that processes the webhook payload |
 | Input payload | `{}` or cursor-based | Raw event body from the external service |
 | Application type | `ApplicationTypeEnum.CRON` (default) | `ApplicationTypeEnum.WEBHOOK` |
 
-In a webhook topology, the **first node** receives the raw payload sent by the external service. Its `IInput` should match the webhook event structure from that API. Subsequent nodes process and route the data as usual.
+**Every topology — cron or webhook — starts with a trigger node.** A webhook topology must begin with a **Webhook trigger** (`"circle"`, `label: "Webhook"`): it is the entry point the platform registers the callback URL against and where incoming events are delivered. **Never make a connector or custom node the first node of a webhook topology.** The trigger's output flows into the node(s) that process the payload — a connector or custom node whose `IInput` matches the webhook event structure from that API. Subsequent nodes process and route the data as usual.
 
-The `WebhookSubscription` defined in the application links an event to a specific **topology + node** pair. The platform registers the callback URL with the external API and routes incoming events to the correct topology entry point automatically.
+The `WebhookSubscription` defined in the application links an event to a specific **topology + Webhook trigger node** pair. The platform registers the callback URL with the external API and routes incoming events to that trigger automatically.
 
 ## Official Connector Packages
 

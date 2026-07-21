@@ -19,7 +19,7 @@ src/
     contact-import.tplg.json
 ```
 
-File name matches the topology name in kebab-case.
+File name matches the topology name in kebab-case. **Always use the `.tplg.json` extension** — a plain `.json` file is not recognised as a topology (and the topology rules do not apply to it).
 
 ## Top-Level Structure
 
@@ -60,8 +60,8 @@ File name matches the topology name in kebab-case.
 | `label` | Display label in the UI — see table below |
 | `shape` | Visual shape in the editor — see table below |
 | `property` | Always `null` |
-| `action` | `null` for triggers (Cron, Webhook) and Breakpoints; object for worker nodes |
-| `name` | `"cron"` for Cron triggers, `"webhook"` for Webhook triggers, custom event identifier for Event triggers (becomes part of the callback URL), `null` otherwise |
+| `action` | `null` for Cron/Event triggers and Breakpoints; object for Connector/Batch/Custom nodes **and Webhook triggers** (a Webhook trigger carries a `type: "webhook"` action) |
+| `name` | `"cron"` for Cron triggers, `"<app>.<event>"` for Webhook triggers (e.g. `"my-service.order.created"`), custom event identifier for Event triggers (becomes part of the callback URL), `null` otherwise |
 | `position` | `{ "x": number, "y": number }` — layout coordinates in the editor |
 
 ### Node Types
@@ -69,12 +69,37 @@ File name matches the topology name in kebab-case.
 | Node kind | `shape` | `label` | `action` | `name` |
 |-----------|---------|---------|----------|--------|
 | Cron trigger | `"circle"` | `"Cron"` | `null` | `"cron"` |
-| Webhook trigger | `"circle"` | `"Webhook"` | `null` | `"webhook"` |
+| Webhook trigger | `"circle"` | `"Webhook"` | action object (`type: "webhook"`) | `"<app>.<event>"` |
 | Event trigger | `"circle"` | `"Event"` | `null` | event identifier (e.g. `"invite"`, `"order-created"`) — becomes part of the callback URL |
 | Connector | `"square"` | `"Connector"` | action object | `null` |
 | Batch | `"square"` | `"Batch"` | action object | `null` |
 | Custom node | `"square"` | `"Custom Action"` | action object | `null` |
 | Breakpoint | `"hexagon"` | `"Breakpoint"` | `null` | `null` |
+
+### Webhook Trigger Node
+
+A webhook topology **must start with a Webhook trigger** — never a connector or custom node. Unlike a Cron trigger (whose `action` is `null`), a Webhook trigger carries an `action` object that binds it to the application + event, and its `name` is `"<app>.<event>"`:
+
+```json
+{
+    "type": "flow",
+    "id": "webhook-trigger",
+    "label": "Webhook",
+    "shape": "circle",
+    "property": null,
+    "action": {
+        "name": "my-service.order.created",
+        "worker": "worker-name",
+        "type": "webhook",
+        "app": "my-service",
+        "event": "order.created"
+    },
+    "name": "my-service.order.created",
+    "position": { "x": -160, "y": 0 }
+}
+```
+
+The trigger's output connects to the node(s) that process the payload (a connector or custom node). The `WebhookSubscription` in the application must reference this trigger node as the topology entry point.
 
 ### Action Object
 
@@ -116,9 +141,10 @@ Arrange nodes left-to-right with consistent spacing:
 
 ## Generation Rules
 
-1. **Every topology starts with one or more triggers** — Cron (`"circle"`, `name: "cron"`), Webhook (`"circle"`, `name: "webhook"`), or a mix. Multiple triggers can feed into the same or different branches.
+1. **Every topology starts with one or more triggers** — Cron (`"circle"`, `label: "Cron"`, `name: "cron"`), Webhook (`"circle"`, `label: "Webhook"`, `action` object with `type: "webhook"`), or Event (`"circle"`, `label: "Event"`). A webhook topology **must** begin with a Webhook trigger — never make a connector or custom node the first node. Multiple triggers can feed into the same or different branches.
 2. **Node IDs are descriptive**, not random hex — e.g. `"list-orders"`, `"map-order-to-invoice"`, `"create-invoice"`.
 3. **Connection IDs are sequential** — `"c1"`, `"c2"`, etc.
 4. **`worker` value** should match the project name (directory or `package.json` name).
 5. **One topology per file.** The file name is the topology name.
 6. **Include icons** from the application's `getLogo()` in every action object.
+7. **File extension is always `.tplg.json`** — never plain `.json`. Files live in `src/topologies/`.
