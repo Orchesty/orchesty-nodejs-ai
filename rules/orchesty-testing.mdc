@@ -76,6 +76,89 @@ await tester.testBatch('batch-name');               // ABatchNode
 await tester.testCustomNode('custom-node-name');    // ACommonNode
 ```
 
+`NodeTester` does not support Confirm / Question nodes or actions — test them as described in `orchesty-user-interaction.mdc` and `orchesty-actions.mdc`.
+
+### Connectors that load an ApplicationInstall
+
+A connector that calls `getApplicationInstallFromProcess()` (every connector using `getApplication().getRequestDto(...)`) reads the install from the worker API. In tests:
+
+- Put **`user` and `sdk` headers** into `input.json` and `output.json` — without them the connector fails with `User not defined` / `Sdk not defined`.
+- **Mock the install lookup** before each run with `mockOnce` from `@orchesty/nodejs-sdk/dist/test/MockServer`, and **clear the repository cache** first — the SDK caches installs, so without it a later test silently reuses the previous test's settings. Keep the helper in `src/test/DataProvider.ts` (outside `__tests__`, so Jest does not run it as a test).
+
+```typescript
+import { container } from '@orchesty/nodejs-sdk';
+import { ApplicationInstall, IApplicationSettings } from '@orchesty/nodejs-sdk/dist/lib/Application/Database/ApplicationInstall';
+import { orchestyOptions } from '@orchesty/nodejs-sdk/dist/lib/Config/Config';
+import DatabaseClient from '@orchesty/nodejs-sdk/dist/lib/Storage/Database/Client';
+import { HttpMethods } from '@orchesty/nodejs-sdk/dist/lib/Transport/HttpMethods';
+import { mockOnce } from '@orchesty/nodejs-sdk/dist/test/MockServer';
+
+export const DEFAULT_USER = 'orchesty';
+export const DEFAULT_SDK = 'test-worker';
+
+// Mocks the next ApplicationInstall lookup in the worker API.
+// The repository caches installs, so clear it first — otherwise a later test gets the previous settings.
+export function appInstall(name: string, settings: IApplicationSettings): void {
+    container.get(DatabaseClient).getApplicationRepository().clearCache();
+
+    const install = new ApplicationInstall()
+        .setEnabled(true)
+        .setName(name)
+        .setSdk(DEFAULT_SDK)
+        .setUser(DEFAULT_USER)
+        .setSettings(settings);
+
+    mockOnce([{
+        request: { method: HttpMethods.GET, url: new RegExp(`${orchestyOptions.workerApi}/document/ApplicationInstall.*`) },
+        response: { code: 200, body: [{ ...install.toArray(), settings }] },
+    }]);
+}
+```
+
+```typescript
+it('returns the reply text of the Responses API', async () => {
+    appInstall(OPEN_AI, { [CoreFormsEnum.AUTHORIZATION_FORM]: { [API_KEY]: 'sk-test' } });
+
+    await tester.testConnector(NAME);
+});
+```
+
+```json
+{
+    "headers": { "user": "orchesty", "sdk": "test-worker" },
+    "data": {
+        "system": "Answer briefly.",
+        "messages": [{ "role": "user", "content": "Which topology failed today?" }]
+    }
+}
+```
+
+The HTTP call itself is mocked by `mock.json` as usual. To call the connector outside `NodeTester` (e.g. from a sync method), mock the HTTP call with `mockOnce` too and pass the body as a `Buffer`.
+
+## Using TopologyTester
+
+`TopologyTester` runs a whole `.tplg.json` topology (JSON since SDK 5.0.12) through the registered nodes:
+
+```typescript
+import TopologyTester from '@orchesty/nodejs-sdk/dist/test/Testers/TopologyTester';
+
+// order-get-status makes no HTTP call, so it needs no Data/OrderStatus/get-order-status-mock.json
+const tester = new TopologyTester(container, __filename, false, ['get-order-status']);
+const results = await tester.runTopology(
+    `${__dirname}/../order-status.tplg.json`,
+    new ProcessDto().setJsonData({ orderId: 'A-1' }),
+    '',
+    'order-status',
+);
+
+expect(results).toHaveLength(1);
+expect(results[0].getJsonData()).toEqual({ orderId: 'A-1', status: 'shipped' });
+```
+
+- The 4th argument is the `name` of the start node to run from (omit to run all start nodes).
+- HTTP mocks are per **node `id`**: `Data/{TestFile}/{nodeId}-mock.json` (`{nodeId}-mock1.json`, ...). Every connector and batch needs one, unless its node `id` is in the 4th constructor argument (exclude list) — use that for nodes without HTTP calls.
+- It supports Connector, Batch and Custom nodes only. A topology with a Confirm or Question node fails with `Unsupported node type`, one with a Response node with `Unsupported node label` — do not use `TopologyTester` for them; check the file structure in a plain Jest test instead.
+
 ## Mock File Format
 
 Each `mock.json` defines an HTTP call to intercept:

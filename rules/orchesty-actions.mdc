@@ -1,0 +1,87 @@
+---
+description: Actions — exposing a connector as a standalone action for the Orchesty MCP server
+globs: src/**/*.ts
+alwaysApply: false
+---
+
+# Actions
+
+Requires `@orchesty/nodejs-sdk` >= 5.0.16.
+
+An **action** exposes one connector as a single call outside any topology. The platform lists actions from the worker and offers them as tools in the Orchesty MCP server; every run is authorised (and, in enterprise, audited) by the Orchesty backend.
+
+Use an action when a user or AI agent should get an answer from **one connector call** (e.g. "what is the status of order X?"). Use a topology when the work has several steps, needs scheduling, retries or batching; if the agent needs the result of such a topology, end it with a **Response** node (`orchesty-topologies.mdc`) — without it the topology returns nothing.
+
+## Rules
+
+- **An action is always backed by a connector.** Write and register the connector as usual (`orchesty-connectors.mdc`), then register the action with `ActionRunner`. Never call APIs from the action definition itself.
+- **Register through `container.get(ActionRunner).register(...)`** after `initiateContainer()`. The `/action/...` routes are added by the SDK.
+- **`kind: 'read'`** for actions without side effects, **`kind: 'write'`** for anything that changes data. Today the MCP server runs only `read` actions; `write` actions are listed but not exposed.
+- **`application`** is the application's `getName()`; it must match the connector's application. The action key is `<application>.<name>` and must be unique.
+- **`name`** is kebab-case without the service prefix (the application already scopes it): `get-status`, not `order-get-status`.
+- **`timeout`** in seconds, `0 < timeout <= 20`. On timeout the caller gets an error but the connector is **not** stopped — keep `write` connectors short and safe to repeat.
+- **`inputSchema`** is a JSON Schema of the input object. The platform validates tool arguments against it before calling the worker, and the connector receives exactly this object as `dto.getJsonData()`.
+- **`description`** is shown to the AI agent — one sentence, say what it returns.
+- **`businessKey`** returns the business entity id from the input (used in the audit log). Always set it when the input identifies an entity.
+- `register()` throws on an invalid definition — keep registrations in code that runs at start-up so the worker fails fast.
+- Return JSON from the connector (`setNewJsonData`). A non-JSON result or a non-success result code is reported to the caller as an error.
+
+## Definition
+
+```typescript
+import ActionRunner from '@orchesty/nodejs-sdk/dist/lib/Action/ActionRunner';
+import OrderGetStatus from '../Connector/OrderGetStatus';
+
+export const APPLICATION = 'order';
+
+export function registerOrderActions(runner: ActionRunner, getStatus: OrderGetStatus): void {
+    runner.register({
+        application: APPLICATION,
+        name: 'get-status',
+        kind: 'read',
+        idempotent: true,
+        description: 'Returns the current status of an order.',
+        inputSchema: {
+            type: 'object',
+            properties: { orderId: { type: 'string' } },
+            required: ['orderId'],
+        },
+        timeout: 10,
+        connector: getStatus,
+        businessKey: (input) => String(input.orderId),
+    });
+}
+```
+
+Keep action definitions in `src/{Service}/Action/{Service}Actions.ts`.
+
+## Registration
+
+```typescript
+// Action — the connector is a normal node and also backs the action
+const getStatus = new OrderGetStatus();
+container.setNode(getStatus);
+registerOrderActions(container.get(ActionRunner), getStatus);
+```
+
+Register the connector with its application (`container.setNode(connector, app)`) when it calls an API.
+
+## Testing
+
+Test the connector with `NodeTester` as usual. For the action test the catalog entry and one run; mock the backend grant with `fetch`:
+
+```typescript
+const grant = jest.spyOn(global, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ allowed: true, audit: false, expires_in: 60 }), { status: 200 }),
+);
+
+const result = await runner.run('order.get-status', { orderId: 'A-1' }, { identity: 'jan@example.com', sdk: 'test' });
+
+expect(result).toEqual({ orderId: 'A-1', status: 'shipped' });
+```
+
+Restore the mock in `afterEach` (`jest.restoreAllMocks()`).
+
+## Configuration
+
+The worker needs `BACKEND_URL` and `ORCHESTY_API_KEY` (a key with the `actions:run` or `worker:all` scope). Without them the grant request fails and every run returns an error.

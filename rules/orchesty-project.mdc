@@ -14,7 +14,9 @@ All source code lives in `src/`. The SDK is `@orchesty/nodejs-sdk`. Pre-built co
 - **Application** — handles authentication (OAuth2 / Basic / Client Credentials) and builds authenticated HTTP requests.
 - **Connector** — calls a single API endpoint; delegates auth to its Application.
 - **Batch** — like a connector but processes paginated / bulk data. Called repeatedly by the platform (one page per invocation).
-- **CustomNode** — pure data transformation (mapper / filter); no HTTP calls, no application dependency.
+- **CustomNode** — pure data transformation (mapper / filter); no HTTP calls. Usually needs no application, **but** a CustomNode that reads an application's settings forms must be registered with that application (see below).
+- **Confirm / Question** — asks the Pulse user for a Yes/No decision or a missing value (`AConfirm`, `AQuestion`). See `orchesty-user-interaction.mdc`.
+- **Action** — exposes one connector as a standalone call for the MCP server (`ActionRunner`). See `orchesty-actions.mdc`.
 
 ## Registration
 
@@ -48,7 +50,76 @@ container.setNode(new MyBatch(), app);
 
 // CustomNode (mapper / filter) — no application needed
 container.setNode(new MyMapper());
+
+// CustomNode that reads an application's settings forms — pass the app as 2nd arg
+const orderApp = new OrderApplication();
+container.setApplication(orderApp);
+container.setNode(new OrderPriceMapper(), orderApp);
+
+// Confirm and Question nodes — setNode() recognises them, never use setCustomNode()
+container.setNode(new OrderSendConfirm());
+container.setNode(new OrderEmailQuestion());
+
+// Action — the connector is a normal node and also backs the action
+const getStatus = new OrderGetStatus();
+container.setNode(getStatus);
+registerOrderActions(container.get(ActionRunner), getStatus);
 ```
+
+### CustomNodes that read application settings
+
+A CustomNode has no application by default, so it cannot read settings forms. When a mapper or filter needs a value from an application's settings (currency, default warehouse, feature switch), register it **with** that application and load the install in `processAction()`:
+
+```typescript
+import ACommonNode from '@orchesty/nodejs-sdk/dist/lib/Commons/ACommonNode';
+import ProcessDto from '@orchesty/nodejs-sdk/dist/lib/Utils/ProcessDto';
+import { CURRENCY, INCLUDE_VAT, SETTINGS_FORM } from '../OrderApplication';
+
+export const NAME = 'map-order-price';
+
+export interface IInput {
+    orderId: string;
+    total: number;
+}
+
+export interface IOutput {
+    orderId: string;
+    price: number;
+    currency: string;
+}
+
+const VAT = 1.21;
+
+// Reads the order application's settings form, so it is registered with the application.
+export default class OrderPriceMapper extends ACommonNode {
+
+    public getName(): string {
+        return NAME;
+    }
+
+    public async processAction(dto: ProcessDto<IInput>): Promise<ProcessDto<IOutput>> {
+        const settings = (await this.getApplicationInstallFromProcess(dto)).getSettings()[SETTINGS_FORM] ?? {};
+        const currency = String(settings[CURRENCY] ?? 'CZK');
+        // The SDK stores form values as sent — a checkbox may be a boolean or the string "true"
+        const includeVat = settings[INCLUDE_VAT] === true || settings[INCLUDE_VAT] === 'true';
+        const { orderId, total } = dto.getJsonData();
+
+        return dto.setNewJsonData<IOutput>({
+            orderId,
+            price: includeVat ? total : Math.round(total * VAT * 100) / 100,
+            currency,
+        });
+    }
+
+}
+```
+
+- **Register with the application** (2nd argument of `setNode()`), otherwise the node fails with `Application has not been set.`
+- **`processAction()` must be `async`** — `getApplicationInstallFromProcess()` loads the install from the worker API (cached by the SDK).
+- Read values as `settings[formKey]?.[fieldKey]` and keep form and field keys as exported constants of the application. Give every value a fallback — the form may not be saved yet.
+- **The SDK stores form values as sent** (no type coercion): a checkbox may be `true` or `"true"`, a number may be a string. Coerce explicitly.
+- The message needs the `user` and `sdk` headers — the platform sets them; in tests put them into the fixtures (`orchesty-testing.mdc`).
+- In the topology action object the node has `"app": "<application-name>"`, not `null`.
 
 ## Topology Payload Flow
 
@@ -89,6 +160,25 @@ The `WebhookSubscription` defined in the application links an event to a specifi
 Pre-built connectors for many services are available on npm under the `@orchesty` scope. Search for them at: https://www.npmjs.com/search?q=%40orchesty%2Fconnector
 
 Install only the packages your integration needs, e.g. `npm install @orchesty/connector-hubspot`. Each package typically provides an Application class and ready-made connectors that you import and register in `src/index.ts` alongside your custom nodes.
+
+### Extending a package application or connector
+
+When a package application lacks something (a sync method, another connector), **extend it — never copy it into `src/`**. Keep the package's `getName()` so existing installs and topologies keep working, and put the subclass in `src/{Service}/`:
+
+- Application: `class OpenAIApplication extends BaseOpenAIApplication` (import the package default export under a `Base…` alias).
+- Connector: extend the package connector, give it a new `NAME` and call `super.processAction()` for the HTTP call.
+
+Register the subclass instead of the package class and pass the application to its connectors:
+
+```typescript
+// OpenAI with syncTrace — the connector backs both the sync method and topologies
+const openAITrace = new OpenAITrace();
+const openAI = new OpenAIApplication(openAITrace);
+container.setApplication(openAI);
+container.setNode(openAITrace, openAI);
+```
+
+Register each application name once — registering both the package class and its subclass throws `Service with name [...] already exist!`.
 
 ## Docs & References
 

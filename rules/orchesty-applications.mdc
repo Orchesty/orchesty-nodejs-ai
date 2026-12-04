@@ -1,5 +1,5 @@
 ---
-description: Patterns for writing Orchesty applications (auth providers)
+description: Patterns for writing Orchesty applications (auth providers, sync methods)
 globs: src/**/*.ts
 alwaysApply: false
 ---
@@ -322,6 +322,103 @@ The `getLogo()` return value is also used in topology JSON files as the `icon` i
 - **`isAuthorized()` must only check auth credentials**, never custom settings. The Orchesty UI calls `isAuthorized()` to decide whether to enable the OAuth authorize button. If it also checks fields from custom settings forms (e.g. API keys, account IDs), the user cannot complete authorization until all forms are filled — but custom settings often depend on a working auth first. Validate custom settings at runtime in connectors/batches via `checkParams()` instead.
 - **Custom settings fields can be `required: true`** — each form in the `FormStack` should be validated and submitted independently by the UI. If the UI incorrectly validates all forms together, that is a UI bug, not a worker-side issue.
 - **Use `FieldType.TEXT` for API keys**, not `FieldType.PASSWORD`. Password fields mask the value, making it hard for users to verify correctness. API keys are not passwords — use a plain text input so the value is visible.
+
+## Sync Methods
+
+A **sync method** is an application method the platform calls directly over HTTP, outside any topology. Every public method named `sync<Method>` is one; the SDK exposes it as `/applications/{application}/sync/{method}` (`syncTrace` → `trace`) and lists it in `/applications/{application}/sync/list`.
+
+- A `GET` call invokes the method **without arguments**; any other method passes the request, whose **`body` is the raw string** — parse it with `JSON.parse(String(req.body))`.
+- Return a JSON-serialisable object (sent as JSON) or a fetch `Response` (sent as is). Returning nothing sends `{ "status": "ok" }`.
+- Do the API work in a connector and call its `processAction()` from the method, so the same connector also works in topologies. Build its DTO with `ProcessDto.createForFormRequest(application, user, sdk, correlationId)` — the connector needs `user` and `sdk` to load the `ApplicationInstall`.
+- Never name a helper method `sync…` — it becomes a public endpoint.
+
+### `syncTrace` — AI provider for Trace and Pulse
+
+An application with `syncTrace` can be selected as the AI provider in **Settings → Trace**. The platform calls `POST /applications/{application}/sync/trace` with `{ system?, messages: [{ role, content }], user, sdk }` (always as user `orchesty`) and expects `{ "response": "<reply text>" }`.
+
+```typescript
+import BaseOpenAIApplication from '@orchesty/connector-open-ai/dist/OpenAIApplication';
+import ProcessDto from '@orchesty/nodejs-sdk/dist/lib/Utils/ProcessDto';
+import OpenAITrace, { ITraceInput, ITraceOutput } from './Connector/OpenAITrace';
+
+interface ISyncTraceBody extends Partial<ITraceInput> {
+    user: string;
+    sdk: string;
+}
+
+// OpenAI application from the connector collection extended with the `trace` sync method,
+// so it can back the Trace / Pulse AI platform service (Settings → Trace).
+export default class OpenAIApplication extends BaseOpenAIApplication {
+
+    public constructor(private readonly openAITrace: OpenAITrace) {
+        super();
+    }
+
+    // POST /applications/open-ai/sync/trace — body { system?, messages, user, sdk }, returns { response }
+    public async syncTrace(req: Request): Promise<ITraceOutput> {
+        const { system, messages, user, sdk } = JSON.parse(String(req.body)) as ISyncTraceBody;
+
+        const dto = ProcessDto
+            .createForFormRequest(this.getName(), user, sdk, crypto.randomUUID())
+            .setNewJsonData<ITraceInput>({ system, messages: messages ?? [] });
+
+        return (await this.openAITrace.processAction(dto)).getJsonData();
+    }
+
+}
+```
+
+```typescript
+import OpenAIPostResponseConnector, {
+    getOutputText,
+    IInput as IResponseInput,
+} from '@orchesty/connector-open-ai/dist/Connector/OpenAIPostResponseConnector';
+import { NAME as OPEN_AI_NAME } from '@orchesty/connector-open-ai/dist/OpenAIApplication';
+import ProcessDto from '@orchesty/nodejs-sdk/dist/lib/Utils/ProcessDto';
+
+export const NAME = `${OPEN_AI_NAME}-trace-connector`;
+
+export const MODEL = 'gpt-6-luna';
+
+export interface ITraceInput {
+    messages: { role: 'assistant' | 'system' | 'user'; content: string }[];
+    system?: string;
+}
+
+export interface ITraceOutput {
+    response: string;
+}
+
+// Sends a Trace / Pulse conversation to the OpenAI Responses API and returns the plain text reply.
+export default class OpenAITrace extends OpenAIPostResponseConnector {
+
+    public getName(): string {
+        return NAME;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    public async processAction(dto: ProcessDto<any>): Promise<ProcessDto<any>> {
+        const { system, messages } = dto.getJsonData() as ITraceInput;
+
+        const request: IResponseInput = {
+            model: MODEL,
+            input: messages.map(({ role, content }) => ({ role, content })),
+        };
+        if (system) {
+            request.instructions = system;
+        }
+        dto.setJsonData(request);
+
+        const response = await super.processAction(dto);
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return dto.setNewJsonData<ITraceOutput>({ response: getOutputText(response.getJsonData() as any) });
+    }
+
+}
+```
+
+Register it like an application from a connector package — see `orchesty-project.mdc`.
 
 ## Webhook Application
 

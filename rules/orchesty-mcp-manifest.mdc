@@ -1,0 +1,121 @@
+---
+description: MCP manifest of a topology — making a topology a tool in Pulse and the Orchesty MCP server
+globs: src/**/*.tplg.json, src/**/*.mcp.json
+alwaysApply: false
+---
+
+# Topology MCP Manifest
+
+A topology becomes a tool in **Pulse** and in the **Orchesty MCP server** only when it has an MCP manifest (`mcp_description`) with `"exposed": true`. The model picks the tool by `description` and fills arguments that the platform validates against `input_schema`; the arguments become the **message body** at the start node.
+
+Write a manifest for every topology the user wants to run from Pulse or an AI agent.
+
+## File
+
+Keep the manifest next to the topology as `src/topologies/{topology-name}.mcp.json`. The platform does not read this file: the user pastes it into the topology's MCP manifest in the editor (or sends it as `mcp_description` when updating the topology). Tell the user to do so.
+
+## Example
+
+```json
+{
+    "exposed": true,
+    "description": "Reviews an order before it is sent to the customer. Asks the user for the customer's e-mail when it is not given, then asks the user to approve sending. Returns the order with confirm \"yes\" and sent true when approved, or confirm \"no\" and sent false when rejected. Use for \"send order A-1 to the customer\", \"odešli objednávku A-1\".",
+    "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "orderId": {
+                "type": "string",
+                "description": "Order id, e.g. A-1."
+            },
+            "total": {
+                "type": "number",
+                "description": "Order total shown on the confirmation card."
+            },
+            "email": {
+                "type": "string",
+                "description": "Customer e-mail. Leave it out when the user did not give one; the process will ask for it.",
+                "format": "email"
+            }
+        },
+        "required": [
+            "orderId"
+        ]
+    },
+    "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "orderId": {
+                "type": "string",
+                "description": "Order id."
+            },
+            "total": {
+                "type": "number",
+                "description": "Order total."
+            },
+            "email": {
+                "type": "string",
+                "description": "Customer e-mail, given in the input or answered by the user."
+            },
+            "confirm": {
+                "type": "string",
+                "enum": [
+                    "yes",
+                    "no"
+                ],
+                "description": "The user's decision on the confirmation card."
+            },
+            "sent": {
+                "type": "boolean",
+                "description": "True when the order was approved for sending."
+            }
+        },
+        "required": [
+            "orderId",
+            "email",
+            "confirm",
+            "sent"
+        ]
+    }
+}
+```
+
+## Fields
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `exposed` | yes | Must be `true`. Anything else hides the tool, even with a description. |
+| `description` | yes | What the tool does and returns, written for the model; add one or two typical user requests. This is the only selection signal. |
+| `input_schema` | yes | JSON Schema of the arguments (`type: "object"`). |
+| `output_schema` | for `query` | JSON Schema of the body that reaches the Response node. |
+| `requires_confirmation` | no | `true` makes Pulse ask the user to approve the run **before** it starts. |
+| `llm_format` | no | `true` lets the model reformat the result. Off by default: the result is shown verbatim. |
+
+Never add other fields. `examples` is accepted by the editor but is **not** passed to the model for topologies.
+
+## Rules
+
+- **`input_schema` mirrors the body the first node expects.** Its `properties` are the top-level keys of the start message; mark only truly mandatory keys `required`. Add `additionalProperties: false`.
+- **Leave out of `required` every value a Question node asks for**, so the user can start the run without it.
+- **Use only validated keywords:** `type`, `properties`, `required`, `additionalProperties`, `enum`, `minimum`, `maximum`, `pattern`. `description` and `format` are hints for the model only — the platform does not check `format`.
+- **Give every property a `description`** — the model reads it to fill the argument.
+- **A tool that returns data needs a Response node** (`orchesty-topologies.mdc`); `kind` (`query` / `command`) is derived from it, never write `kind`.
+- **`output_schema` must match the body at every Response node** (on both branches of a Confirm).
+- **Do not set `requires_confirmation` when the topology has its own Confirm node** — the user would be asked twice. Use it for topologies with a side effect and no Confirm node.
+- **Leave `llm_format` off** unless the result is safe to send to the model; format the output in a mapper before the Response node instead.
+
+## Testing
+
+Check the manifest in a plain Jest test next to the topology tests: it is exposed, uses only the fields and keywords above, and its `required` keys do not include values asked for by a Question node.
+
+```typescript
+const MANIFEST_FIELDS = ['exposed', 'description', 'input_schema', 'output_schema', 'requires_confirmation', 'llm_format'];
+
+it('is exposed and uses only fields the platform reads', () => {
+    expect(manifest.exposed).toBe(true);
+    expect(typeof manifest.description).toBe('string');
+
+    Object.keys(manifest).forEach((field) => expect(MANIFEST_FIELDS).toContain(field));
+});
+```
