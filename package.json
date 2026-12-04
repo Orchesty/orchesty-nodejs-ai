@@ -1,12 +1,11 @@
 {
   "name": "@orchesty/nodejs-ai",
   "description": "AI coding rules for building Orchesty Node.js integration workers (Cursor, Claude Code, Windsurf, GitHub Copilot, Cline, Aider).",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "author": "info@hanaboso.com",
   "url": "https://github.com/Orchesty/orchesty-nodejs-ai",
   "repository": "https://github.com/Orchesty/orchesty-nodejs-ai",
-  "packageManager": "pnpm@9.1.4",
   "keywords": [
     "orchesty",
     "ai-rules",
@@ -20,6 +19,7 @@
   "files": [
     "rules",
     "AI-INSTRUCTIONS.md",
+    "CHANGELOG.md",
     "LICENSE",
     "README.md"
   ]
