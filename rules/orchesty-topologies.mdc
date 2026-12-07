@@ -19,7 +19,7 @@ src/
     contact-import.tplg.json
 ```
 
-File name matches the topology name in kebab-case.
+File name matches the topology name in kebab-case. **Always use the `.tplg.json` extension** — a plain `.json` file is not recognised as a topology (and the topology rules do not apply to it).
 
 ## Top-Level Structure
 
@@ -60,8 +60,8 @@ File name matches the topology name in kebab-case.
 | `label` | Display label in the UI — see table below |
 | `shape` | Visual shape in the editor — see table below |
 | `property` | Always `null` |
-| `action` | `null` for triggers (Cron, Webhook) and Breakpoints; object for worker nodes |
-| `name` | `"cron"` for Cron triggers, `"webhook"` for Webhook triggers, custom event identifier for Event triggers (becomes part of the callback URL), `null` otherwise |
+| `action` | `null` for Cron/Event triggers, Breakpoints and Response nodes; object for Connector/Batch/Custom/Confirm/Question nodes **and Webhook triggers** (a Webhook trigger carries a `type: "webhook"` action) |
+| `name` | `"cron"` for Cron triggers, `"<app>.<event>"` for Webhook triggers (e.g. `"my-service.order.created"`), custom event identifier for Event triggers (becomes part of the callback URL), `null` otherwise |
 | `position` | `{ "x": number, "y": number }` — layout coordinates in the editor |
 
 ### Node Types
@@ -69,20 +69,48 @@ File name matches the topology name in kebab-case.
 | Node kind | `shape` | `label` | `action` | `name` |
 |-----------|---------|---------|----------|--------|
 | Cron trigger | `"circle"` | `"Cron"` | `null` | `"cron"` |
-| Webhook trigger | `"circle"` | `"Webhook"` | `null` | `"webhook"` |
+| Webhook trigger | `"circle"` | `"Webhook"` | action object (`type: "webhook"`) | `"<app>.<event>"` |
 | Event trigger | `"circle"` | `"Event"` | `null` | event identifier (e.g. `"invite"`, `"order-created"`) — becomes part of the callback URL |
 | Connector | `"square"` | `"Connector"` | action object | `null` |
 | Batch | `"square"` | `"Batch"` | action object | `null` |
 | Custom node | `"square"` | `"Custom Action"` | action object | `null` |
 | Breakpoint | `"hexagon"` | `"Breakpoint"` | `null` | `null` |
+| Confirm | `"square"` | `"Confirm"` | action object (`type: "confirm"`) | `null` |
+| Question | `"square"` | `"Question"` | action object (`type: "question"`) | `null` |
+| Response | `"terminal"` | `"Response"` | `null` | `null` |
+
+### Webhook Trigger Node
+
+A webhook topology **must start with a Webhook trigger** — never a connector or custom node. Unlike a Cron trigger (whose `action` is `null`), a Webhook trigger carries an `action` object that binds it to the application + event, and its `name` is `"<app>.<event>"`:
+
+```json
+{
+    "type": "flow",
+    "id": "webhook-trigger",
+    "label": "Webhook",
+    "shape": "circle",
+    "property": null,
+    "action": {
+        "name": "my-service.order.created",
+        "worker": "worker-name",
+        "type": "webhook",
+        "app": "my-service",
+        "event": "order.created"
+    },
+    "name": "my-service.order.created",
+    "position": { "x": -160, "y": 0 }
+}
+```
+
+The trigger's output connects to the node(s) that process the payload (a connector or custom node). The `WebhookSubscription` in the application must reference this trigger node as the topology entry point.
 
 ### Action Object
 
 | Field | Value |
 |-------|-------|
 | `name` | The node's `getName()` value (kebab-case) |
-| `worker` | Name of this worker project (e.g. from `package.json` name) |
-| `type` | `"connector"`, `"batch"`, or `"custom"` |
+| `worker` | Name of this worker project (e.g. from `package.json` name). It need not match the worker name in the instance — when no worker matches exactly, the import asks the user to pick one. |
+| `type` | `"connector"`, `"batch"`, `"custom"`, `"confirm"`, or `"question"` |
 | `app` | The application's `getName()` value that this node uses. For custom nodes without an application, use the application name of the service the node relates to. |
 | `icon` | Application logo as `<img src="data:image/svg+xml;base64,..." alt="" />`. Get the base64 value from the application's `getLogo()`. |
 
@@ -103,8 +131,45 @@ File name matches the topology name in kebab-case.
 | `id` | Simple sequential identifier: `"c1"`, `"c2"`, `"c3"`, ... |
 | `from` | Source node `id` |
 | `to` | Target node `id` |
-| `sourceOutput` | Always `"output"` |
+| `sourceOutput` | `"output"`; for connections leaving a **Confirm** node use `"yes"` or `"no"` |
 | `targetInput` | Always `"input"` |
+
+### Confirm outputs
+
+A Confirm node routes to **one** output. Connect the approve branch with `"sourceOutput": "yes"` and the optional reject branch with `"sourceOutput": "no"`; never connect two outputs to the same target node. Without a `no` connection a rejected run stops.
+
+```json
+{ "id": "c3", "from": "confirm-order-send", "to": "map-order-approved", "sourceOutput": "yes", "targetInput": "input" },
+{ "id": "c5", "from": "confirm-order-send", "to": "map-order-rejected", "sourceOutput": "no", "targetInput": "input" },
+```
+
+Confirm and Question nodes take effect only in runs started from Pulse — see `orchesty-user-interaction.mdc`.
+
+### Response Node
+
+A **Response** node returns the message body to a caller that waits for the result: Pulse, an AI agent through the Orchesty MCP server, or a `run-sync` start URL. It is a platform node — there is no class in the worker and no `action`.
+
+```json
+{
+    "type": "flow",
+    "id": "return-order-status",
+    "label": "Response",
+    "shape": "terminal",
+    "property": null,
+    "action": null,
+    "name": null,
+    "position": { "x": 360, "y": 0 }
+}
+```
+
+- **Add a Response node when the topology must answer** ("what is…", "find…"). The MCP server offers a topology with a Response node as a `query` tool that returns data; without one it is a `command` that only starts the run.
+- **The body that reaches the node is the answer.** Shape it into compact JSON with a mapper before the Response node.
+- **The Response node is terminal** — never connect anything from it.
+- **Keep the path to it straight:** no Batch and no split into several nodes that lead to the Response node (the caller expects one answer). Side branches (notifications, logging) may leave the path; they never answer the caller.
+- **A Confirm node may branch:** it continues on one output only, so end both the `yes` and the `no` branch with their own Response node and let the body tell the caller which way the run went (e.g. `"confirm": "yes"`).
+- Without a waiting caller (cron, async start) the node does nothing, so the same topology also runs asynchronously.
+- For a single connector call prefer an action (`orchesty-actions.mdc`); use a topology with a Response node when the answer needs several steps.
+- A topology run from Pulse or an AI agent also needs an MCP manifest — see `orchesty-mcp-manifest.mdc`.
 
 ## Layout Positioning
 
@@ -116,9 +181,11 @@ Arrange nodes left-to-right with consistent spacing:
 
 ## Generation Rules
 
-1. **Every topology starts with one or more triggers** — Cron (`"circle"`, `name: "cron"`), Webhook (`"circle"`, `name: "webhook"`), or a mix. Multiple triggers can feed into the same or different branches.
+1. **Every topology starts with one or more triggers** — Cron (`"circle"`, `label: "Cron"`, `name: "cron"`), Webhook (`"circle"`, `label: "Webhook"`, `action` object with `type: "webhook"`), or Event (`"circle"`, `label: "Event"`). A webhook topology **must** begin with a Webhook trigger — never make a connector or custom node the first node. Multiple triggers can feed into the same or different branches.
 2. **Node IDs are descriptive**, not random hex — e.g. `"list-orders"`, `"map-order-to-invoice"`, `"create-invoice"`.
 3. **Connection IDs are sequential** — `"c1"`, `"c2"`, etc.
-4. **`worker` value** should match the project name (directory or `package.json` name).
+4. **`worker` value** is the project name (directory or `package.json` name). Do not ask the user for the instance's worker name — the import lets them map it.
 5. **One topology per file.** The file name is the topology name.
-6. **Include icons** from the application's `getLogo()` in every action object.
+6. **Include icons** from the application's `getLogo()` in every action object of a node that has an application (Confirm/Question nodes without an application have no icon).
+7. **End a topology that must return data with a Response node** (`label: "Response"`, `shape: "terminal"`, `action: null`).
+8. **File extension is always `.tplg.json`** — never plain `.json`. Files live in `src/topologies/`.

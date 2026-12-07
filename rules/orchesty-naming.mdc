@@ -22,6 +22,12 @@ src/
       MyServiceListResources.ts
     CustomNode/
       MyServiceToOtherMapper.ts
+    Confirm/
+      MyServiceSendConfirm.ts
+    Question/
+      MyServiceEmailQuestion.ts
+    Action/
+      MyServiceActions.ts             # ActionRunner registrations
     __tests__/
       MyServiceGetResource.ts
       MyServiceCreateResource.ts
@@ -50,6 +56,9 @@ src/
 | Connector | `{service}-{action}` | `my-service-get-resource` |
 | Batch | `{service}-{action}` | `my-service-list-resources` |
 | CustomNode | `{descriptive-name}` | `map-service-a-to-service-b` |
+| Confirm | `{service}-{subject}-confirm` | `order-send-confirm` |
+| Question | `{service}-{subject}-question` | `order-email-question` |
+| Action (`name` in `register()`) | `{action}` — application scopes it | `get-status` (key `order.get-status`) |
 | Application | `{service}` | `my-service` |
 
 ## File & Class Names
@@ -63,6 +72,8 @@ src/
 | Connector | none or `Connector` | `MyServiceGetResource` |
 | Batch | `Batch` | `MyServiceListResourcesBatch` |
 | CustomNode / Mapper | `Mapper` or `Filter` | `ServiceAToServiceBMapper` |
+| Confirm | `Confirm` | `OrderSendConfirm` |
+| Question | `Question` | `OrderEmailQuestion` |
 | Application | `Application` | `MyServiceApplication` |
 
 ## Exports

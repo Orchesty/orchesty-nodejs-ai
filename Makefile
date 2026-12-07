@@ -1,5 +1,5 @@
 publish:
-	pnpm publish --access public
+	pnpm stage publish --access public
 
 publish-dry:
-	pnpm publish --access public --dry-run
+	pnpm stage publish --access public --dry-run

@@ -19,9 +19,12 @@ The rule files are then available at `node_modules/@orchesty/nodejs-ai/rules/`.
 | `orchesty-project.mdc` | Architecture, component registration, payload flow |
 | `orchesty-naming.mdc` | Naming conventions, directory structure |
 | `orchesty-connectors.mdc` | Connector, batch, and custom node patterns |
-| `orchesty-applications.mdc` | Application (auth provider) patterns |
-| `orchesty-testing.mdc` | Testing patterns, NodeTester, mock fixtures |
+| `orchesty-applications.mdc` | Application (auth provider) patterns, sync methods |
+| `orchesty-testing.mdc` | Testing patterns, NodeTester, TopologyTester, mock fixtures |
 | `orchesty-topologies.mdc` | Topology JSON file format |
+| `orchesty-user-interaction.mdc` | Confirm and Question nodes (asking the Pulse user) |
+| `orchesty-actions.mdc` | Actions — connectors exposed to the MCP server |
+| `orchesty-mcp-manifest.mdc` | MCP manifest — topologies as Pulse / MCP tools |
 
 Each rule file uses YAML frontmatter (`alwaysApply`, `globs`, `description`) to indicate when it applies.
 
@@ -71,6 +74,9 @@ read:
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-applications.mdc
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-testing.mdc
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-topologies.mdc
+  - node_modules/@orchesty/nodejs-ai/rules/orchesty-user-interaction.mdc
+  - node_modules/@orchesty/nodejs-ai/rules/orchesty-actions.mdc
+  - node_modules/@orchesty/nodejs-ai/rules/orchesty-mcp-manifest.mdc
 ```
 
 ### Other tools

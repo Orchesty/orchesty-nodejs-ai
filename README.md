@@ -21,9 +21,12 @@ See [AI-INSTRUCTIONS.md](AI-INSTRUCTIONS.md) for per-tool setup (Cursor, Claude 
 | `orchesty-project.mdc` | Architecture, component registration, payload flow |
 | `orchesty-naming.mdc` | Naming conventions, directory structure |
 | `orchesty-connectors.mdc` | Connector, batch, and custom node patterns |
-| `orchesty-applications.mdc` | Application (auth provider) patterns |
-| `orchesty-testing.mdc` | Testing patterns, NodeTester, mock fixtures |
+| `orchesty-applications.mdc` | Application (auth provider) patterns, sync methods |
+| `orchesty-testing.mdc` | Testing patterns, NodeTester, TopologyTester, mock fixtures |
 | `orchesty-topologies.mdc` | Topology JSON file format |
+| `orchesty-user-interaction.mdc` | Confirm and Question nodes (asking the Pulse user) |
+| `orchesty-actions.mdc` | Actions — connectors exposed to the MCP server |
+| `orchesty-mcp-manifest.mdc` | MCP manifest — topologies as Pulse / MCP tools |
 
 Each file uses YAML frontmatter (`alwaysApply`, `globs`, `description`) so Cursor's native rule engine can scope rules to the right files automatically.
 

@@ -1,0 +1,134 @@
+---
+description: Confirm and Question nodes — asking a person (Yes/No or missing input) inside a Pulse run
+globs: src/**/*.ts, src/**/*.tplg.json
+alwaysApply: false
+---
+
+# Confirm and Question Nodes
+
+Requires `@orchesty/nodejs-sdk` >= 5.0.16.
+
+Use these nodes when a topology run started from **Pulse** (the chat assistant) must ask the user before it continues:
+
+| Need | Base class | Result |
+|------|-----------|--------|
+| Yes/No approval before a side effect (send, create, delete) | `AConfirm` | the run continues on output `yes` or `no` |
+| A missing value the run cannot continue without | `AQuestion` | the answer is merged into the message body, the run continues |
+
+The node itself does not wait. It only returns headers; the platform parks the message, shows the card in Pulse and resumes the run with the user's decision.
+
+## Rules
+
+- **Extend `AConfirm` / `AQuestion`.** Never build a Yes/No step from a CustomNode, a Breakpoint or a custom header.
+- **Never override `processAction()`.** Put all logic into `getQuestion()`, `getDisplayFields()`, `getSchema()` and `shouldSkip()`.
+- **Never change the body in these nodes.** The platform restores the original body after calling the node; any change is lost. Transform data in a mapper before or after.
+- **Register with `container.setNode(node)`** — the SDK detects the type. Never `setCustomNode()`.
+- **They act only in Pulse runs.** In a run started by cron, webhook or the API the platform does not call the node: Confirm continues on `yes`, Question passes the message through unchanged. Do not rely on them as a safety gate outside Pulse.
+- Name them `{service}-{subject}-confirm` / `{service}-{subject}-question`; class suffix `Confirm` / `Question`.
+
+## AConfirm
+
+```typescript
+import AConfirm from '@orchesty/nodejs-sdk/dist/lib/Confirm/AConfirm';
+
+export const NAME = 'order-send-confirm';
+
+export default class OrderSendConfirm extends AConfirm {
+
+    public getName(): string {
+        return NAME;
+    }
+
+    public getQuestion(): string {
+        return 'Send the order to the customer?';
+    }
+
+    public getDisplayFields(): string[] {
+        return ['orderId', 'total', 'email'];
+    }
+
+}
+```
+
+- `getQuestion()` takes **no `dto`** and must be static text — it is also called when the worker lists its nodes.
+- `getDisplayFields()` lists **top-level** body keys shown on the card (no dot paths). Missing keys are skipped; a non-JSON body shows nothing. Default `[]`.
+- Sets headers `confirm-question` and `confirm-display` (JSON object of the picked fields).
+- In the topology connect the followers through **`sourceOutput: "yes"`** and **`"no"`** (see `orchesty-topologies.mdc`). Without a `no` follower a rejected run simply stops.
+
+## AQuestion
+
+```typescript
+import AQuestion, { IQuestionSchema } from '@orchesty/nodejs-sdk/dist/lib/Question/AQuestion';
+import ProcessDto from '@orchesty/nodejs-sdk/dist/lib/Utils/ProcessDto';
+
+export const NAME = 'order-email-question';
+
+export interface IInput {
+    orderId: string;
+    email?: string;
+}
+
+export default class OrderEmailQuestion extends AQuestion {
+
+    public getName(): string {
+        return NAME;
+    }
+
+    public getQuestion(dto: ProcessDto<IInput>): string {
+        return `Which e-mail should receive order ${dto.getJsonData().orderId}?`;
+    }
+
+    public getSchema(): IQuestionSchema {
+        return {
+            type: 'object',
+            properties: { email: { type: 'string', format: 'email' } },
+            required: ['email'],
+        };
+    }
+
+    public shouldSkip(dto: ProcessDto<IInput>): boolean {
+        return Boolean(dto.getJsonData().email);
+    }
+
+}
+```
+
+- `getQuestion(dto)` may use the message (sync or async).
+- `getSchema()` is a static JSON Schema of the answer, `type: 'object'`. Its `properties` are the **top-level body keys** the answer will set — the platform validates the answer against the schema and writes only these keys into the body. Do not depend on the message or the application in `getSchema()`.
+- Always implement `shouldSkip()` when the value can already be in the body, so the user is not asked twice. Skipping sets only `question-skip: 1`.
+- Sets headers `question-text` and `question-schema` (or `question-skip`).
+- The next node reads the answer from `dto.getJsonData()` like any other field.
+
+## Registration
+
+```typescript
+// Confirm and Question nodes — setNode() recognises them, never use setCustomNode()
+container.setNode(new OrderSendConfirm());
+container.setNode(new OrderEmailQuestion());
+```
+
+Routes (`/confirm/...`, `/question/...`) are registered by `initiateContainer()`; do not add them yourself.
+
+## Testing
+
+`NodeTester` has no method for these nodes. Get the node from the container and call `processAction()` directly:
+
+```typescript
+const dto = container.getConfirm<AConfirm>(NAME).processAction(new ProcessDto().setJsonData(body));
+
+expect(dto.getHeader(CONFIRM_QUESTION)).toBe('Send the order to the customer?');
+expect(JSON.parse(dto.getHeader(CONFIRM_DISPLAY) ?? '')).toEqual({
+    orderId: 'A-1',
+    total: 120,
+    email: 'jan@example.com',
+});
+```
+
+```typescript
+const dto = await container.getQuestion<AQuestion>(NAME)
+    .processAction(new ProcessDto().setJsonData({ orderId: 'A-1', email: 'jan@example.com' }));
+
+expect(dto.getHeader(QUESTION_SKIP)).toBe('1');
+```
+
+Header constants come from `@orchesty/nodejs-sdk/dist/lib/Utils/Headers`. Test both the asking and the skipping case of every Question.

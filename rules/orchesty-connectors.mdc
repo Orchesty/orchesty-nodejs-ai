@@ -395,7 +395,7 @@ Checkpoints are an optional audit layer. Add them only when requested — not ev
 
 ### Adding a checkpoint to an existing node
 
-Override `getAuditCheckpoint()` on any connector, batch, or custom node. The platform logs the audit line **after** `processAction` returns, so `resultStatus` reflects the actual outcome.
+Override `getAuditCheckpoint()` on any connector, batch, custom, Confirm or Question node. The platform logs the audit line **after** `processAction` finishes, so `resultStatus` reflects the actual outcome. Since SDK 5.0.14 the checkpoint is sent also when `processAction` throws (`OnRepeatException`, `OnStopAndFailException` or any error), so failed passes appear in Trace too — never catch an exception just to keep the checkpoint.
 
 ```typescript
 import { IAuditCheckpoint } from '@orchesty/nodejs-sdk/dist/lib/Commons/IAuditCheckpoint';
