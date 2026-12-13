@@ -63,6 +63,7 @@ export default class MyServiceGetResource extends AConnector {
 - **One connector = one API endpoint = one `send()` call.** NEVER make more than one HTTP call in a single connector. Multiple calls break timeout, retry, and limiter logic. If a workflow needs two API calls, use two connectors as two separate steps in the topology.
 - **Always define `IInput` and `IOutput` interfaces** — exported and co-located with the connector class. This documents the contract for upstream/downstream nodes.
 - **Export a `NAME` constant** for each connector so the name can be referenced when registering in `index.ts` or in tests.
+- **Repeated lookups by key → connector cache** (`getCachePolicy()`), never your own cache topology or storage. See `orchesty-cache.mdc`.
 - **Validate first:** always call `checkParams()` before making HTTP requests.
 - **Never handle auth in a connector.** Use `this.getApplication().getRequestDto()`.
 - **Error handling:** always use explicit status code range objects, never bare arrays:

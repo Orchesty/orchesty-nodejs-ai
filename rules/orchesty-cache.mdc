@@ -1,0 +1,104 @@
+---
+description: Connector cache — getCachePolicy(), refresh variants, invalidation from write connectors
+globs: src/**/*.ts
+alwaysApply: false
+---
+
+# Connector Cache
+
+Requires `@orchesty/nodejs-sdk` >= 5.1.0.
+
+A connector opts in to caching by overriding `getCachePolicy(dto)`. The SDK wraps the whole `processAction()` in the worker: a fresh entry is returned without calling the connector, otherwise the connector runs and its successful result is stored. Nothing is configured in the platform or the topology editor.
+
+## Rules
+
+- **Cache only read connectors.** Lookups by key and code lists (firm by GLN, store card by EAN, warehouses, statuses). Never return a policy from a connector that writes (POST/PUT/DELETE, imports). The SDK does not detect write connectors — it is your responsibility.
+- **Never cache** auth tokens, live stock, payment status, OTP codes or anything where freshness is the point.
+- **Set `key` from the business input** (`dto.getJsonData().gln`). Without `key` the SDK hashes the whole body, which breaks on any extra field.
+- **Set `namespace` to the connector `NAME` in a base connector** so derived connectors share its entries. Default is `getName()`, which differs for every derived class.
+- **Need live data in one step → derived connector with `mode: 'refresh'`.** It always calls the API and refreshes the entry for everyone else. Never switch modes from headers or previous nodes.
+- **Write connectors invalidate tags** with `await this.invalidateCache(dto, ['tag'])` after a successful write. Use the same tag strings as the read policy.
+- **"Not found" → `dto.setCacheNegative()`** and set `negativeTtl` in the policy. Without `negativeTtl` negative results are not cached.
+- **`staleIfError`** for code lists that must survive an API outage. When the connector throws within `ttl + staleIfError`, the last stored result is returned.
+- **`encrypt: true`** when the cached result contains personal data.
+- Only results with result code `0` (success) are stored; repeater, stop or errors never are. `ABatchNode` is not cached.
+
+## Read connector
+
+```typescript
+public getCachePolicy(dto: ProcessDto<IInput>): ICachePolicy | undefined {
+    return {
+        namespace: NAME, // shared with derived connectors, default: getName()
+        key: dto.getJsonData().gln, // default: hash of the input body
+        ttl: 3600, // fresh for one hour
+        staleIfError: 86400, // serve the last value for a day when the API is down
+        negativeTtl: 300, // remember "not found" for five minutes
+        tags: ['firms'], // write connectors invalidate this tag
+    };
+}
+
+public processAction(dto: ProcessDto<IInput>): ProcessDto<IOutput> {
+    const firm = firms.get(dto.getJsonData().gln);
+    if (!firm) {
+        return dto.setCacheNegative().setNewJsonData<IOutput>({});
+    }
+
+    return dto.setNewJsonData<IOutput>(firm);
+}
+```
+
+Import `ICachePolicy` from `@orchesty/nodejs-sdk/dist/lib/Cache/ICachePolicy`.
+
+## Refresh variant
+
+```typescript
+export default class FirmFindByGlnLive extends FirmFindByGln {
+
+    public getName(): string {
+        return NAME;
+    }
+
+    public getCachePolicy(dto: ProcessDto<IInput>): ICachePolicy | undefined {
+        const policy = super.getCachePolicy(dto);
+
+        return policy ? { ...policy, mode: 'refresh' } : undefined;
+    }
+
+}
+```
+
+## Write connector
+
+```typescript
+public async processAction(dto: ProcessDto<IFirm>): Promise<ProcessDto<IFirm>> {
+    const firm = dto.getJsonData();
+    firms.set(firm.gln, firm);
+
+    await this.invalidateCache(dto, ['firms']);
+
+    return dto;
+}
+```
+
+## Policy reference
+
+| Field | Default | Meaning |
+|---|---|---|
+| `ttl` | required | Seconds the result is fresh |
+| `key` | sha256 of body | Key within the namespace |
+| `namespace` | `getName()` | Shared part of the key |
+| `staleIfError` | 0 | Seconds after `ttl` a stale result may replace a failure |
+| `negativeTtl` | 0 | Seconds a `setCacheNegative()` result is cached |
+| `tags` | `[]` | Groups for `invalidateCache()` |
+| `mode` | `'read'` | `'refresh'` always calls the connector |
+| `encrypt` | false | Encrypt the stored value with `CRYPT_SECRET` |
+
+Entries are scoped by application and installation (`user`), so different customers never share data.
+
+## Storage
+
+Chosen by the worker env `CACHE_DSN`: empty = process memory (dev, single replica), `redis://…` = Redis (production, several replicas), `mongodb://…` = MongoDB. When the store is unavailable the SDK logs a warning and calls the connector directly.
+
+## Testing
+
+`NodeTester` calls `processAction()` directly, so existing fixtures run without cache. To test caching, call `processActionWithCache()` on the connector from the container (memory store without `CACHE_DSN`) and assert the `cache-hit` header. Use a different key per test — the memory store is shared within a test file.

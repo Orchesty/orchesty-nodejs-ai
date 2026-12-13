@@ -24,6 +24,7 @@ The rule files are then available at `node_modules/@orchesty/nodejs-ai/rules/`.
 | `orchesty-topologies.mdc` | Topology JSON file format |
 | `orchesty-user-interaction.mdc` | Confirm and Question nodes (asking the Pulse user) |
 | `orchesty-actions.mdc` | Actions — connectors exposed to the MCP server |
+| `orchesty-cache.mdc` | Connector cache — getCachePolicy(), refresh variants, invalidation |
 | `orchesty-mcp-manifest.mdc` | MCP manifest — topologies as Pulse / MCP tools |
 
 Each rule file uses YAML frontmatter (`alwaysApply`, `globs`, `description`) to indicate when it applies.
@@ -76,6 +77,7 @@ read:
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-topologies.mdc
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-user-interaction.mdc
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-actions.mdc
+  - node_modules/@orchesty/nodejs-ai/rules/orchesty-cache.mdc
   - node_modules/@orchesty/nodejs-ai/rules/orchesty-mcp-manifest.mdc
 ```
 

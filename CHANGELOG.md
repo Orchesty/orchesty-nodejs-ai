@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 After updating the package, re-run the copy/concat step from [AI-INSTRUCTIONS.md](AI-INSTRUCTIONS.md) so the materialized rules pick up the changes.
 
+## [1.2.0] - 2026-12-13
+
+Covers `@orchesty/nodejs-sdk` up to 5.1.0.
+
+### Added
+
+- `orchesty-cache.mdc` — connector cache (`getCachePolicy()`, SDK >= 5.1.0): which connectors to cache, key and namespace, refresh variants, invalidation from write connectors, negative results, stale-if-error, encryption, `CACHE_DSN` storage and testing.
+- `orchesty-connectors.mdc`, `orchesty-project.mdc`, `orchesty-testing.mdc` — pointers to the connector cache.
+
 ## [1.1.0] - 2026-12-04
 
 Covers `@orchesty/nodejs-sdk` up to 5.0.16.

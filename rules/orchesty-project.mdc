@@ -17,6 +17,7 @@ All source code lives in `src/`. The SDK is `@orchesty/nodejs-sdk`. Pre-built co
 - **CustomNode** — pure data transformation (mapper / filter); no HTTP calls. Usually needs no application, **but** a CustomNode that reads an application's settings forms must be registered with that application (see below).
 - **Confirm / Question** — asks the Pulse user for a Yes/No decision or a missing value (`AConfirm`, `AQuestion`). See `orchesty-user-interaction.mdc`.
 - **Action** — exposes one connector as a standalone call for the MCP server (`ActionRunner`). See `orchesty-actions.mdc`.
+- **Connector cache** — opt-in cache of a read connector's result (`getCachePolicy()`), stored in the worker (`CACHE_DSN`). See `orchesty-cache.mdc`.
 
 ## Registration
 

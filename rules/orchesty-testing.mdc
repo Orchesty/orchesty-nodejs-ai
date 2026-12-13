@@ -178,3 +178,4 @@ Each `mock.json` defines an HTTP call to intercept:
 - Mock file index matches call order: `mock.json` (1st call), `mock1.json` (2nd call).
 - The test lifecycle in `.jest/testLifecycle.ts` already sets up logger and metrics mocks.
 - Use prefixes to cover happy-path and error scenarios separately.
+- `NodeTester` runs connectors without cache. Test caching with `processActionWithCache()` (`orchesty-cache.mdc`).
