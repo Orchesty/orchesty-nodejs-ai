@@ -289,7 +289,7 @@ export default class MyServiceLookupPartnerFromInvoice extends MyServiceGetPartn
 
 ## CustomNode (Mapper / Filter)
 
-For pure data transformation without API calls. Always define `IInput` and `IOutput`.
+For work without external API calls: data transformation, filtering, or work with the worker's own storage. Always define `IInput` and `IOutput`. A custom node can also back an action (`orchesty-actions.mdc`).
 
 ```typescript
 import ACommonNode from '@orchesty/nodejs-sdk/dist/lib/Commons/ACommonNode';

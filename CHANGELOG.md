@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 After updating the package, re-run the copy/concat step from [AI-INSTRUCTIONS.md](AI-INSTRUCTIONS.md) so the materialized rules pick up the changes.
 
+## [Unreleased]
+
+### Changed
+
+- `orchesty-actions.mdc` — an action is backed by a node of the type its work calls for: a connector when it calls an external API, a custom node (`ACommonNode`) when it only works with data or the worker's own storage. Needs the SDK release after 5.1.0, whose `IActionDefinition.connector` takes an `ACommonNode`.
+- `orchesty-connectors.mdc`, `orchesty-project.mdc` — custom nodes cover the worker's own storage and can back an action.
+
 ## [1.2.0] - 2026-12-13
 
 Covers `@orchesty/nodejs-sdk` up to 5.1.0.

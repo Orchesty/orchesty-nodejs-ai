@@ -25,7 +25,7 @@ See [AI-INSTRUCTIONS.md](AI-INSTRUCTIONS.md) for per-tool setup (Cursor, Claude 
 | `orchesty-testing.mdc` | Testing patterns, NodeTester, TopologyTester, mock fixtures |
 | `orchesty-topologies.mdc` | Topology JSON file format |
 | `orchesty-user-interaction.mdc` | Confirm and Question nodes (asking the Pulse user) |
-| `orchesty-actions.mdc` | Actions — connectors exposed to the MCP server |
+| `orchesty-actions.mdc` | Actions — connectors and custom nodes exposed to the MCP server |
 | `orchesty-cache.mdc` | Connector cache — getCachePolicy(), refresh variants, invalidation |
 | `orchesty-mcp-manifest.mdc` | MCP manifest — topologies as Pulse / MCP tools |
 
